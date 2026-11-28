@@ -501,11 +501,20 @@ class SearchScreen(private val sealedActivity: SealedLightActivity) : LightScree
     @Composable
     private fun HistoryRow(query: String, onSelect: () -> Unit, onDelete: () -> Unit) {
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(modifier = Modifier.width(34.dp))
             Box(modifier = Modifier.weight(1f).lightClickable(onClick = onSelect)) {
                 LightText(text = query, variant = LightTextVariant.Copy)
             }
-            Box(modifier = Modifier.lightClickable(onClick = onDelete).padding(8.dp)) {
-                LightIcon(icon = LightIcons.CLOSE, size = 1f)
+            Box(
+                modifier = Modifier
+                    .padding(start = 16.dp)
+                    .lightClickable(onClick = onDelete)
+            ) {
+                LightIcon(
+                    icon = LightIcons.CLOSE,
+                    modifier = Modifier.padding(8.dp),
+                    size = 1.5f
+                )
             }
         }
     }

@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,6 +37,7 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.lightClickable
 import androidx.compose.ui.tooling.preview.Preview
+import com.thelightphone.sdk.ui.LightIcon
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
@@ -76,7 +80,18 @@ class LibraryViewModel(private val filesDir: File) : LightViewModel<Station?>() 
         if (recentPlayedFile.exists()) {
             try {
                 val json = recentPlayedFile.readText()
-                recent.value = Json.decodeFromString(json)
+                val list = Json.decodeFromString<List<Station>>(json)
+                val seen = mutableSetOf<String>()
+                val uniqueList = mutableListOf<Station>()
+                for (station in list) {
+                    val normUrl = normalizeUrlForComparison(station.url)
+                    val normName = station.name.trim().lowercase()
+                    val key = if (normUrl.isNotBlank()) normUrl else normName
+                    if (key.isNotBlank() && seen.add(key)) {
+                        uniqueList.add(station)
+                    }
+                }
+                recent.value = uniqueList
             } catch (e: Exception) {
                 android.util.Log.e("LibraryViewModel", "Failed to load recent", e)
             }
@@ -108,11 +123,50 @@ class LibraryViewModel(private val filesDir: File) : LightViewModel<Station?>() 
         saveFavourites()
     }
 
+    fun moveFavouriteUp(station: Station) {
+        val list = favourites.value.toMutableList()
+        val index = list.indexOf(station)
+        if (index > 0) {
+            val item = list.removeAt(index)
+            list.add(index - 1, item)
+            favourites.value = list
+            saveFavourites()
+        }
+    }
+
+    fun moveFavouriteDown(station: Station) {
+        val list = favourites.value.toMutableList()
+        val index = list.indexOf(station)
+        if (index != -1 && index < list.size - 1) {
+            val item = list.removeAt(index)
+            list.add(index + 1, item)
+            favourites.value = list
+            saveFavourites()
+        }
+    }
+
     fun removeRecent(station: Station) {
         val newList = recent.value.toMutableList()
-        newList.remove(station)
+        val normalizedUrl = normalizeUrlForComparison(station.url)
+        val targetName = station.name.trim()
+        newList.removeAll { existing ->
+            normalizeUrlForComparison(existing.url) == normalizedUrl ||
+            existing.name.trim().equals(targetName, ignoreCase = true)
+        }
         recent.value = newList
         saveRecent()
+    }
+
+    private fun normalizeUrlForComparison(url: String): String {
+        var u = url.trim().lowercase()
+        if (!u.startsWith("http://") && !u.startsWith("https://")) {
+            u = "http://$u"
+        }
+        u = u.removePrefix("https://").removePrefix("http://")
+        while (u.endsWith("/") || u.endsWith(";")) {
+            u = u.removeSuffix("/").removeSuffix(";")
+        }
+        return u
     }
 
     fun setActiveTab(tab: LibraryTab) {
@@ -208,11 +262,16 @@ class LibraryScreen(private val sealedActivity: SealedLightActivity) : LightScre
                 } else {
                     LightScrollView(modifier = Modifier.weight(1f).padding(horizontal = 24.dp)) {
                         Column {
-                            currentList.forEach { station ->
+                            currentList.forEachIndexed { index, station ->
                                 StationRow(
                                     station = station,
+                                    isFavouriteTab = (activeTab == LibraryTab.Favourites),
+                                    canMoveUp = index > 0,
+                                    canMoveDown = index < currentList.size - 1,
                                     onPlay = { viewModel.selectStation(station) },
-                                    onDelete = { onDelete(station) }
+                                    onDelete = { onDelete(station) },
+                                    onMoveUp = { viewModel.moveFavouriteUp(station) },
+                                    onMoveDown = { viewModel.moveFavouriteDown(station) }
                                 )
                             }
                         }
@@ -223,13 +282,59 @@ class LibraryScreen(private val sealedActivity: SealedLightActivity) : LightScre
     }
 
     @Composable
-    private fun StationRow(station: Station, onPlay: () -> Unit, onDelete: () -> Unit) {
+    private fun StationRow(
+        station: Station,
+        isFavouriteTab: Boolean,
+        canMoveUp: Boolean,
+        canMoveDown: Boolean,
+        onPlay: () -> Unit,
+        onDelete: () -> Unit,
+        onMoveUp: () -> Unit,
+        onMoveDown: () -> Unit
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (isFavouriteTab) {
+                Column(
+                    modifier = Modifier.padding(end = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 24.dp, height = 18.dp)
+                            .then(if (canMoveUp) Modifier.lightClickable(onClick = onMoveUp) else Modifier),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (canMoveUp) {
+                            LightIcon(
+                                icon = LightIcons.UP,
+                                size = 1.1f
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(width = 24.dp, height = 18.dp)
+                            .then(if (canMoveDown) Modifier.lightClickable(onClick = onMoveDown) else Modifier),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (canMoveDown) {
+                            LightIcon(
+                                icon = LightIcons.DOWN,
+                                size = 1.1f
+                            )
+                        }
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.width(34.dp))
+            }
+
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -244,7 +349,7 @@ class LibraryScreen(private val sealedActivity: SealedLightActivity) : LightScre
                     .padding(start = 16.dp)
                     .lightClickable(onClick = onDelete)
             ) {
-                com.thelightphone.sdk.ui.LightIcon(
+                LightIcon(
                     icon = LightIcons.CLOSE,
                     modifier = Modifier.padding(8.dp),
                     size = 1.5f

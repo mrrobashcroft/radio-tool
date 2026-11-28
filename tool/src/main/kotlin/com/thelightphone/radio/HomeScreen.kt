@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,6 +42,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -68,7 +72,7 @@ class RadioViewModel(
         LightPlayerSpec(
             usage = LightAudioUsage.Speech,
             playback = LightAudioPlayback.Detached,
-            cache = LightMediaCache("radio_cache", sizeBytes = 5L * 1024 * 1024)
+            cache = null
         )
     )
     
@@ -90,6 +94,11 @@ class RadioViewModel(
     val availability = player.availability
     val error = player.error
     val isFavourite = MutableStateFlow(false)
+    val canSeek = player.durationMs.map { it > 0 }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
 
     enum class RadioPlaybackState {
         Playing,
@@ -222,12 +231,23 @@ class RadioViewModel(
         }
     }
 
-    /** Loads the history of played stations from disk. */
+    /** Loads the history of played stations from disk with duplicate prevention. */
     private fun loadRecentStations() {
         if (recentPlayedFile.exists()) {
             try {
                 val json = recentPlayedFile.readText()
-                recentStations.value = Json.decodeFromString(json)
+                val list = Json.decodeFromString<List<Station>>(json)
+                val seen = mutableSetOf<String>()
+                val uniqueList = mutableListOf<Station>()
+                for (station in list) {
+                    val normUrl = normalizeUrlForComparison(station.url)
+                    val normName = station.name.trim().lowercase()
+                    val key = if (normUrl.isNotBlank()) normUrl else normName
+                    if (key.isNotBlank() && seen.add(key)) {
+                        uniqueList.add(station)
+                    }
+                }
+                recentStations.value = uniqueList
             } catch (e: Exception) {
                 android.util.Log.e("RadioViewModel", "Failed to load recent", e)
             }
@@ -273,17 +293,35 @@ class RadioViewModel(
         } catch (e: Exception) {}
     }
 
-    /** Adds a station to the top of the history list, maintaining a max of 15 items. */
+    /** Adds a station to the top of the history list, maintaining a unique list and max of 15 items. */
     private fun addToRecent(station: Station) {
         loadRecentStations() // Ensure we have the latest list from disk before modifying
         val newList = recentStations.value.toMutableList()
-        newList.removeAll { it.url == station.url }
+        val normalizedNewUrl = normalizeUrlForComparison(station.url)
+        val trimmedNewName = station.name.trim()
+
+        newList.removeAll { existing ->
+            normalizeUrlForComparison(existing.url) == normalizedNewUrl ||
+            existing.name.trim().equals(trimmedNewName, ignoreCase = true)
+        }
         newList.add(0, station)
         if (newList.size > 15) {
             newList.removeAt(newList.size - 1)
         }
         recentStations.value = newList
         saveRecentStations()
+    }
+
+    private fun normalizeUrlForComparison(url: String): String {
+        var u = url.trim().lowercase()
+        if (!u.startsWith("http://") && !u.startsWith("https://")) {
+            u = "http://$u"
+        }
+        u = u.removePrefix("https://").removePrefix("http://")
+        while (u.endsWith("/") || u.endsWith(";")) {
+            u = u.removeSuffix("/").removeSuffix(";")
+        }
+        return u
     }
 
     fun play() {
@@ -424,7 +462,8 @@ class RadioViewModel(
 
         // Update in Recent if present
         val recents = recentStations.value.toMutableList()
-        val recentIndex = recents.indexOfFirst { sanitizeUrl(it.url) == oldUrl }
+        val oldNormalized = normalizeUrlForComparison(oldUrl)
+        val recentIndex = recents.indexOfFirst { normalizeUrlForComparison(it.url) == oldNormalized }
         if (recentIndex != -1) {
             recents[recentIndex] = Station(newName, recents[recentIndex].url)
             recentStations.value = recents
@@ -466,6 +505,7 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
         val availability by viewModel.availability.collectAsState()
         val error by viewModel.error.collectAsState()
         val isFavourite by viewModel.isFavourite.collectAsState()
+        val canSeek by viewModel.canSeek.collectAsState()
         val themeColors by LightThemeController.colors.collectAsState()
 
         // Derive user-friendly status text
@@ -563,12 +603,18 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
                                     horizontalArrangement = Arrangement.SpaceEvenly,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .lightClickable { viewModel.skipBack15() }
-                                            .padding(12.dp)
-                                    ) {
-                                        LightIcon(icon = LightIcons.SKIP_BACKWARD_FIFTEEN, size = 1.8f)
+                                    if (canSeek) {
+                                        Box(
+                                            modifier = Modifier
+                                                .lightClickable { viewModel.skipBack15() }
+                                                .padding(12.dp)
+                                        ) {
+                                            LightIcon(icon = LightIcons.SKIP_BACKWARD_FIFTEEN, size = 1.8f)
+                                        }
+                                    } else {
+                                        Box(modifier = Modifier.padding(12.dp)) {
+                                            Spacer(modifier = Modifier.size(24.dp))
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
@@ -584,12 +630,18 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
                                     ) {
                                         LightIcon(icon = LightIcons.PAUSE, size = 1.8f)
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .lightClickable { viewModel.skipForward15() }
-                                            .padding(12.dp)
-                                    ) {
-                                        LightIcon(icon = LightIcons.SKIP_FORWARD_FIFTEEN, size = 1.8f)
+                                    if (canSeek) {
+                                        Box(
+                                            modifier = Modifier
+                                                .lightClickable { viewModel.skipForward15() }
+                                                .padding(12.dp)
+                                        ) {
+                                            LightIcon(icon = LightIcons.SKIP_FORWARD_FIFTEEN, size = 1.8f)
+                                        }
+                                    } else {
+                                        Box(modifier = Modifier.padding(12.dp)) {
+                                            Spacer(modifier = Modifier.size(24.dp))
+                                        }
                                     }
                                 }
                             }
@@ -599,12 +651,18 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
                                     horizontalArrangement = Arrangement.SpaceEvenly,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .lightClickable { viewModel.skipBack15() }
-                                            .padding(12.dp)
-                                    ) {
-                                        LightIcon(icon = LightIcons.SKIP_BACKWARD_FIFTEEN, size = 1.8f)
+                                    if (canSeek) {
+                                        Box(
+                                            modifier = Modifier
+                                                .lightClickable { viewModel.skipBack15() }
+                                                .padding(12.dp)
+                                        ) {
+                                            LightIcon(icon = LightIcons.SKIP_BACKWARD_FIFTEEN, size = 1.8f)
+                                        }
+                                    } else {
+                                        Box(modifier = Modifier.padding(12.dp)) {
+                                            Spacer(modifier = Modifier.size(24.dp))
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
@@ -620,12 +678,18 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
                                     ) {
                                         LightIcon(icon = LightIcons.PLAY, size = 1.8f)
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .lightClickable { viewModel.skipForward15() }
-                                            .padding(12.dp)
-                                    ) {
-                                        LightIcon(icon = LightIcons.SKIP_FORWARD_FIFTEEN, size = 1.8f)
+                                    if (canSeek) {
+                                        Box(
+                                            modifier = Modifier
+                                                .lightClickable { viewModel.skipForward15() }
+                                                .padding(12.dp)
+                                        ) {
+                                            LightIcon(icon = LightIcons.SKIP_FORWARD_FIFTEEN, size = 1.8f)
+                                        }
+                                    } else {
+                                        Box(modifier = Modifier.padding(12.dp)) {
+                                            Spacer(modifier = Modifier.size(24.dp))
+                                        }
                                     }
                                 }
                             }
