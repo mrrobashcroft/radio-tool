@@ -41,6 +41,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewModelScope
 import com.thelightphone.sdk.textentry.LightTextEditResult
 import java.io.File
+import com.thelightphone.sdk.audio.LightPlaybackState
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -180,7 +182,9 @@ class RadioViewModel(
      */
     private fun observePlaybackForHistory() {
         viewModelScope.launch {
-            isPlaying.collect { playing ->
+            combine(player.isPlaying, player.playWhenReady, player.playbackState) { playing, playWhenReady, state ->
+                Triple(playing, playWhenReady, state)
+            }.collect { (playing, playWhenReady, state) ->
                 if (playing) {
                     playbackState.value = RadioPlaybackState.Playing
                     pendingRecentStation?.let { station ->
@@ -188,10 +192,12 @@ class RadioViewModel(
                         addToRecent(station)
                         pendingRecentStation = null
                     }
+                } else if (playWhenReady && state == LightPlaybackState.Buffering) {
+                    playbackState.value = RadioPlaybackState.Playing
+                } else if (!playWhenReady && (state == LightPlaybackState.Ready || state == LightPlaybackState.Buffering)) {
+                    playbackState.value = RadioPlaybackState.Paused
                 } else {
-                    if (playbackState.value == RadioPlaybackState.Playing) {
-                        playbackState.value = RadioPlaybackState.Paused
-                    }
+                    playbackState.value = RadioPlaybackState.Stopped
                 }
             }
         }
@@ -331,12 +337,10 @@ class RadioViewModel(
 
     fun pause() {
         player.pause()
-        playbackState.value = RadioPlaybackState.Paused
     }
 
     fun stopPlayback() {
         player.stop()
-        playbackState.value = RadioPlaybackState.Stopped
     }
 
     fun skipBack15() {
