@@ -39,6 +39,7 @@ import com.thelightphone.toolmanager.DiscoveredToolsBranchProvider
 import com.thelightphone.toolmanager.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,7 +60,12 @@ class EmulatorApplication : Application(), Configuration.Provider {
     }
 
     val lightAudioManager by lazy { LightAudioManager(this) }
-    val deviceKeyHandler by lazy { EmulatorDeviceKeyHandler(this, lightAudioManager) }
+    val deviceKeyHandler by lazy { EmulatorDeviceKeyHandler(lightAudioManager) }
+    val homeScreenSettings by lazy {
+        HomeScreenSettings(getSharedPreferences("emulator-home-screen", MODE_PRIVATE))
+    }
+    lateinit var platformMediaSessions: PlatformMediaSessionObserver
+        private set
 
     val backupSharedPrefs: SharedPreferences by lazy {
         getSharedPreferences(
@@ -193,6 +199,7 @@ class EmulatorApplication : Application(), Configuration.Provider {
         }
         updateValidSignatures()
         EmulatorHttpServer(this).start()
+        platformMediaSessions = PlatformMediaSessionObserver(this, MainScope())
 
         val backupScheduleSyncer = BackupScheduleSyncer(this, backupObservablePreferences)
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { backupScheduleSyncer.run() }
