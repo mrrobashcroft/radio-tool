@@ -1,8 +1,8 @@
 [tool]
 id = "com.mrrobashcroft.radio"
 label = "Radio"
-versionCode = 14
-versionName = "1.4.2"
+versionCode = 15
+versionName = "1.5.0"
 permissions = [
     "android.permission.INTERNET",
     "android.permission.POST_NOTIFICATIONS",
