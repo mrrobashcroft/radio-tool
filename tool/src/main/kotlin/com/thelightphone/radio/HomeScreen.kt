@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,6 +39,7 @@ import com.thelightphone.sdk.audio.LightPlayerSpec
 import com.thelightphone.sdk.ui.*
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewModelScope
+import com.thelightphone.sdk.textentry.LightTextEditResult
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -436,9 +436,17 @@ class RadioViewModel(
 
     fun openRename() {
         val currentName = stationName.value
-        currentScreen?.navigateTo({ RenameScreen(it, currentName) }) { newName ->
-            if (newName is String && newName.isNotBlank() && newName != currentName) {
-                updateStationName(newName)
+        currentScreen?.editText(
+            title = "Rename",
+            text = currentName,
+            submitLabel = "SAVE",
+            singleLine = false
+        ) { result ->
+            if (result is LightTextEditResult.Submitted) {
+                val newName = result.text.trim()
+                if (newName.isNotBlank() && newName != currentName) {
+                    updateStationName(newName)
+                }
             }
         }
     }
@@ -709,41 +717,4 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
     }
 }
 
-/**
- * Screen for renaming a station using the standard full-screen editor style.
- */
-class RenameScreen(
-    private val sealedActivity: SealedLightActivity,
-    private val initialName: String
-) : LightScreen<String?, SimpleEntryViewModel<String?>>(sealedActivity) {
 
-    override val viewModelClass: Class<SimpleEntryViewModel<String?>> = SimpleEntryViewModel::class.java as Class<SimpleEntryViewModel<String?>>
-    override fun createViewModel(): SimpleEntryViewModel<String?> = SimpleEntryViewModel()
-
-    @Composable
-    override fun Content() {
-        val state = rememberTextFieldState(initialName)
-        
-        LightTheme(colors = LightThemeColors.Dark) {
-            LightTextInputEditor(
-                title = "Rename",
-                state = state,
-                keyboardOptionsFlow = kotlinx.coroutines.flow.MutableStateFlow(defaultKeyboardOptions()),
-                onSubmit = { 
-                    val trimmed = it.toString().trim()
-                    if (trimmed.isNotBlank()) {
-                        goBack(trimmed)
-                    }
-                },
-                onBack = { goBack(null) },
-                submitLabel = "SAVE",
-                singleLine = false 
-            )
-        }
-    }
-}
-
-/**
- * Simple concrete ViewModel for text entry screens.
- */
-class SimpleEntryViewModel<T> : LightViewModel<T>()

@@ -19,7 +19,7 @@ echo "2. Installing Radio Tool..."
 $ADB install -r release/radio-tool.apk
 
 echo "3. Launching Radio Tool..."
-$ADB shell am start -n com.thelightphone.radio/com.thelightphone.sdk.LightActivity
+$ADB shell am start -n com.mrrobashcroft.radio/com.thelightphone.sdk.LightActivity
 
 echo "--- SUCCESS! The Radio tool should be open on your phone screen. ---"
 # Keep terminal open briefly so user can see success

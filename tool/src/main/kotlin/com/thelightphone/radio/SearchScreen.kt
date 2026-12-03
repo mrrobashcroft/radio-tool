@@ -3,7 +3,6 @@ package com.thelightphone.radio
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -14,6 +13,7 @@ import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.rememberKeyboardOptions
+import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.*
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -62,35 +62,7 @@ enum class SearchMode {
     Results
 }
 
-data class EditorRequest(
-    val title: String,
-    val initialValue: String,
-    val autoCapitalize: Boolean = false,
-)
 
-class SearchInputEditorScreen(
-    sealedActivity: SealedLightActivity,
-    private val editorRequest: EditorRequest
-) : SimpleLightScreen<String>(sealedActivity) {
-
-    @Composable
-    override fun Content() {
-        val textState = rememberTextFieldState(editorRequest.initialValue)
-        val themeColors by LightThemeController.colors.collectAsState()
-        val keyboardOptionsFlow = rememberKeyboardOptions()
-        LightTheme(colors = themeColors) {
-            LightTextInputEditor(
-                title = editorRequest.title,
-                state = textState,
-                keyboardOptionsFlow = keyboardOptionsFlow,
-                onSubmit = { result: CharSequence -> goBack(result.toString()) },
-                onBack = { goBack(null) },
-                modifier = Modifier.background(LightThemeTokens.colors.background),
-                autoCapitalize = editorRequest.autoCapitalize,
-            )
-        }
-    }
-}
 
 /**
  * Logic for searching stations and managing search history.
@@ -329,19 +301,19 @@ class SearchScreen(private val sealedActivity: SealedLightActivity) : LightScree
     override fun createViewModel() = SearchViewModel(lightContext.filesDir)
 
     private fun openEditor(initialValue: String) {
-        val editorRequest = EditorRequest(
+        editText(
             title = "Search",
-            initialValue = initialValue,
+            text = initialValue,
             autoCapitalize = false,
-        )
-        navigateTo(
-            screenFactory = { SearchInputEditorScreen(it, editorRequest) },
-            resultCallback = { query ->
+            submitLabel = "SUBMIT"
+        ) { result ->
+            if (result is LightTextEditResult.Submitted) {
+                val query = result.text.trim()
                 if (query.isNotBlank()) {
                     viewModel.search(query)
                 }
             }
-        )
+        }
     }
 
     @Composable
