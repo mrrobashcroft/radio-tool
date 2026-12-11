@@ -36,6 +36,7 @@ import com.thelightphone.sdk.audio.LightAudioUsage
 import com.thelightphone.sdk.audio.LightMediaCache
 import com.thelightphone.sdk.audio.LightMediaMetadata
 import com.thelightphone.sdk.audio.LightPlayerSpec
+import com.thelightphone.sdk.audio.LightStreamDisplay
 import com.thelightphone.sdk.ui.*
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewModelScope
@@ -74,6 +75,7 @@ class RadioViewModel(
         LightPlayerSpec(
             usage = LightAudioUsage.Speech,
             playback = LightAudioPlayback.Detached,
+            streamDisplay = LightStreamDisplay.IcyTitle,
             cache = null
         )
     )

@@ -9,6 +9,7 @@ Initial build design compiled by **Rob Ashcroft**, August 2026.
 
 - **Live Streaming**: Supports MP3, AAC, and HLS (.m3u8).
 - **Background Playback**: Continues playing audio even when the tool is minimized or the screen is off.
+- **Lock-screen titles**: Shows the live ICY title when the station sends one, otherwise the saved station name.
 - **Intelligent Search**: 
     - Discover thousands of stations via the Radio Browser community API.
     - **Search History**: Remembers your last 15 search terms for quick re-searching.
